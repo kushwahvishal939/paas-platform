@@ -6,7 +6,7 @@ import * as buildService from './buildService';
 import * as k8sService from './kubernetesService';
 import * as secretService from './secretService';
 import * as mongoService from './mongoAtlasService';
-import * as cloudflareService from './cloudflareService';
+import * as dnsService from './route53Service';
 import * as githubService from './githubService';
 
 export interface SourceInput {
@@ -68,9 +68,9 @@ async function resolveSource(
  * 2. Provision MongoDB database
  * 3. Store DB connection string
  * 4. Build Docker image
- * 5. Push to GCR
+ * 5. Push to ECR
  * 6. Create K8s Deployment + Service + Ingress
- * 7. Create Cloudflare DNS record
+ * 7. Create Route53 DNS record
  * 8. Auto-issue TLS certificate (via cert-manager)
  * 9. Return public URL
  */
@@ -86,7 +86,7 @@ export async function firstDeploy(options: DeployOptions): Promise<{
 
   const namespaceName = `${env.PLATFORM_NAMESPACE_PREFIX}${app.slug}`;
   const secretName = `${app.slug}-env`;
-  const hostname = cloudflareService.getAppHostname(app.slug);
+  const hostname = dnsService.getAppHostname(app.slug);
 
   logger.info('Starting first deploy', { appId: app.id, slug: app.slug });
 
@@ -133,8 +133,8 @@ export async function firstDeploy(options: DeployOptions): Promise<{
 
     // Step 7: Create DNS record
     // The ingress controller's external IP is used as the DNS target.
-    const ingressIp = await k8sService.getIngressExternalIp();
-    const dns = await cloudflareService.createDnsRecord(app.slug, ingressIp);
+    const ingressTarget = await k8sService.getIngressExternalIp();
+    const dns = await dnsService.createDnsRecord(app.slug, ingressTarget);
 
     // Step 8: TLS is handled automatically by cert-manager via the Ingress annotation
 
@@ -147,10 +147,10 @@ export async function firstDeploy(options: DeployOptions): Promise<{
     }
 
     // Update app with final state
-    const publicUrl = cloudflareService.getAppUrl(app.slug);
+    const publicUrl = dnsService.getAppUrl(app.slug);
     app = await appService.updateAppStatus(appId, 'running', {
       public_url: publicUrl,
-      cloudflare_record_id: dns.recordId,
+      cloudflare_record_id: dns.recordName, // reuse column for Route53 record name
       current_image: buildResult.imageUri,
       current_image_tag: buildResult.imageTag,
       mongo_database_name: db.databaseName,
@@ -411,7 +411,7 @@ export async function teardown(appId: string): Promise<void> {
 
   // Delete DNS record
   if (app.cloudflare_record_id) {
-    await cloudflareService.deleteDnsRecord(app.cloudflare_record_id);
+    await dnsService.deleteDnsRecord(app.slug);
   }
 
   // Delete MongoDB user/database
@@ -425,5 +425,3 @@ export async function teardown(appId: string): Promise<void> {
 
   logger.info('Teardown completed', { appId, slug: app.slug });
 }
-
-

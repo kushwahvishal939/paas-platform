@@ -1,10 +1,17 @@
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import {
+  CreateRepositoryCommand,
+  DescribeRepositoriesCommand,
+  ECRClient,
+  GetAuthorizationTokenCommand,
+} from '@aws-sdk/client-ecr';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { App } from '../models/app';
 
 const execAsync = promisify(exec);
+const ecrClient = new ECRClient({ region: env.AWS_REGION });
 
 export interface BuildResult {
   imageUri: string;
@@ -13,8 +20,8 @@ export interface BuildResult {
 }
 
 /**
- * Build a Docker image using Google Cloud Build.
- * Expects source code to be uploaded to a GCS bucket or submitted inline.
+ * Build a Docker image locally and push to AWS ECR.
+ * Assumes the control-plane environment has Docker + network egress.
  */
 export async function buildImage(
   app: App,
@@ -22,67 +29,31 @@ export async function buildImage(
   version: number
 ): Promise<BuildResult> {
   const imageTag = `v${version}-${Date.now()}`;
-  const imageUri = `${env.GCR_HOSTNAME}/${env.GCP_PROJECT_ID}/${app.slug}:${imageTag}`;
+  const repoName = app.slug;
+  const imageUri = `${env.ECR_REGISTRY}/${repoName}:${imageTag}`;
 
-  logger.info('Starting Cloud Build', { appId: app.id, imageUri });
+  logger.info('Building Docker image for ECR', { appId: app.id, imageUri });
 
   // Generate Dockerfile if not present in source
-  const dockerfile = generateDockerfile(app.runtime, app.port);
-
-  const cloudbuildYaml = generateCloudBuildConfig(imageUri);
+  // (currently unused but kept for parity with previous flow)
+  generateDockerfile(app.runtime, app.port);
 
   try {
-    // Submit build to Cloud Build
+    await ensureRepo(repoName);
+    await loginToEcr();
+
     const { stdout, stderr } = await execAsync(
-      `gcloud builds submit \
-        --project=${env.GCP_PROJECT_ID} \
-        --region=${env.GCP_REGION} \
-        --tag=${imageUri} \
-        --timeout=600s \
-        --quiet \
-        ${sourceDir}`,
+      `DOCKER_BUILDKIT=1 docker build -t ${imageUri} ${sourceDir}`,
       { maxBuffer: 10 * 1024 * 1024 }
     );
 
-    const buildLog = stdout + '\n' + stderr;
-    logger.info('Cloud Build completed', { appId: app.id, imageUri });
+    await execAsync(`docker push ${imageUri}`, { maxBuffer: 10 * 1024 * 1024 });
 
-    return { imageUri, imageTag, buildLog };
+    logger.info('Image pushed to ECR', { appId: app.id, imageUri });
+    return { imageUri, imageTag, buildLog: stdout + '\n' + stderr };
   } catch (error: any) {
-    logger.error('Cloud Build failed', { appId: app.id, error: error.message });
+    logger.error('Docker build/push failed', { appId: app.id, error: error.message });
     throw new Error(`Build failed: ${error.stderr || error.message}`);
-  }
-}
-
-/**
- * Build image locally using Docker (for development/testing).
- */
-export async function buildImageLocal(
-  app: App,
-  sourceDir: string,
-  version: number
-): Promise<BuildResult> {
-  const imageTag = `v${version}-${Date.now()}`;
-  const imageUri = `${env.GCR_HOSTNAME}/${env.GCP_PROJECT_ID}/${app.slug}:${imageTag}`;
-
-  logger.info('Starting local Docker build', { appId: app.id, imageUri });
-
-  try {
-    const { stdout, stderr } = await execAsync(
-      `docker build -t ${imageUri} ${sourceDir}`,
-      { maxBuffer: 10 * 1024 * 1024 }
-    );
-
-    // Push to GCR
-    await execAsync(`docker push ${imageUri}`);
-
-    return {
-      imageUri,
-      imageTag,
-      buildLog: stdout + '\n' + stderr,
-    };
-  } catch (error: any) {
-    throw new Error(`Local build failed: ${error.message}`);
   }
 }
 
@@ -122,16 +93,29 @@ CMD ["python", "app.py"]
 `;
 }
 
-function generateCloudBuildConfig(imageUri: string): string {
-  return `steps:
-  - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', '${imageUri}', '.']
-images:
-  - '${imageUri}'
-timeout: '600s'
-options:
-  machineType: 'E2_HIGHCPU_8'
-`;
+async function ensureRepo(repoName: string): Promise<void> {
+  try {
+    await ecrClient.send(new DescribeRepositoriesCommand({ repositoryNames: [repoName] }));
+  } catch (err: any) {
+    if (err?.name === 'RepositoryNotFoundException') {
+      await ecrClient.send(new CreateRepositoryCommand({ repositoryName: repoName }));
+      logger.info('Created ECR repository', { repoName });
+      return;
+    }
+    throw err;
+  }
 }
 
-export { generateDockerfile, generateCloudBuildConfig };
+async function loginToEcr(): Promise<void> {
+  const auth = await ecrClient.send(new GetAuthorizationTokenCommand({}));
+  const data = auth.authorizationData?.[0];
+  if (!data?.authorizationToken || !data.proxyEndpoint) {
+    throw new Error('Failed to obtain ECR auth token');
+  }
+
+  const buff = Buffer.from(data.authorizationToken, 'base64').toString('utf-8');
+  const [username, password] = buff.split(':');
+  await execAsync(`docker login -u ${username} -p ${password} ${data.proxyEndpoint}`);
+}
+
+export { generateDockerfile };

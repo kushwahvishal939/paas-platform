@@ -22,13 +22,14 @@ npm ci
 if [ ! -f .env ]; then
   echo "2. Creating .env from template..."
   cp .env.example .env
-  echo "   ⚠️  Edit .env with your actual credentials before proceeding."
-  echo "   Required credentials:"
-  echo "     - DATABASE_URL (PostgreSQL connection string)"
-  echo "     - JWT_SECRET (min 32 chars)"
-  echo "     - GCP_PROJECT_ID"
-  echo "     - MONGO_ATLAS_PUBLIC_KEY / PRIVATE_KEY / PROJECT_ID"
-  echo "     - CLOUDFLARE_API_TOKEN / ZONE_ID / BASE_DOMAIN"
+echo "   ⚠️  Edit .env with your actual credentials before proceeding."
+echo "   Required credentials:"
+echo "     - DATABASE_URL (PostgreSQL connection string)"
+echo "     - JWT_SECRET (min 32 chars)"
+echo "     - AWS_ACCOUNT_ID / AWS_REGION"
+echo "     - ECR_REGISTRY (optional override)"
+echo "     - ROUTE53_HOSTED_ZONE_ID / BASE_DOMAIN"
+echo "     - MONGO_ATLAS_PUBLIC_KEY / PRIVATE_KEY / PROJECT_ID"
   exit 0
 fi
 
@@ -42,19 +43,19 @@ echo "     cd terraform && terraform init && terraform plan && terraform apply"
 cd ..
 
 # Step 4: Configure kubectl
-echo "4. Configuring kubectl..."
+echo "4. Configuring kubectl (EKS)..."
 source .env 2>/dev/null || true
-gcloud container clusters get-credentials "${GKE_CLUSTER_NAME:-paas-cluster}" \
-  --zone "${GKE_CLUSTER_ZONE:-us-central1-a}" \
-  --project "${GCP_PROJECT_ID:-your-project}"
+aws eks update-kubeconfig --name "${EKS_CLUSTER_NAME:-paas-cluster}" --region "${EKS_CLUSTER_REGION:-us-east-1}"
 
 # Step 5: Install cluster components
-echo "5. Installing ingress-nginx..."
-helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
+echo "5. Installing AWS Load Balancer Controller..."
+helm repo add eks https://aws.github.io/eks-charts
 helm repo update
-helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
-  --namespace ingress-nginx --create-namespace \
-  --set controller.publishService.enabled=true \
+helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
+  -n kube-system \
+  --set clusterName=\"${EKS_CLUSTER_NAME:-paas-cluster}\" \
+  --set serviceAccount.create=true \
+  --set region=\"${EKS_CLUSTER_REGION:-us-east-1}\" \
   --wait
 
 echo "6. Installing cert-manager..."

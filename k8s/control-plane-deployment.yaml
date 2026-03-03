@@ -60,7 +60,7 @@ spec:
       serviceAccountName: control-plane-sa
       containers:
         - name: control-plane
-          image: gcr.io/PROJECT_ID/paas-control-plane:latest
+          image: ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/paas-control-plane:latest
           ports:
             - containerPort: 8080
           envFrom:

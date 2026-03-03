@@ -288,6 +288,23 @@ export async function createIngress(
   const ingressName = `${app.slug}-ingress`;
   const serviceName = `${app.slug}-svc`;
 
+  const baseAnnotations: Record<string, string> = {
+    'kubernetes.io/ingress.class': env.PLATFORM_INGRESS_CLASS,
+    'cert-manager.io/cluster-issuer': env.PLATFORM_TLS_ISSUER,
+  };
+
+  if (env.PLATFORM_INGRESS_CLASS === 'nginx') {
+    baseAnnotations['nginx.ingress.kubernetes.io/proxy-body-size'] = '50m';
+    baseAnnotations['nginx.ingress.kubernetes.io/proxy-read-timeout'] = '60';
+  } else if (env.PLATFORM_INGRESS_CLASS === 'alb') {
+    baseAnnotations['alb.ingress.kubernetes.io/scheme'] = 'internet-facing';
+    baseAnnotations['alb.ingress.kubernetes.io/target-type'] = 'ip';
+    baseAnnotations['alb.ingress.kubernetes.io/listen-ports'] = '[{"HTTP":80},{"HTTPS":443}]';
+  }
+  if (env.PLATFORM_INGRESS_CLASS === 'alb' && env.ACM_CERT_ARN) {
+    baseAnnotations['alb.ingress.kubernetes.io/certificate-arn'] = env.ACM_CERT_ARN;
+  }
+
   const ingress: k8s.V1Ingress = {
     apiVersion: 'networking.k8s.io/v1',
     kind: 'Ingress',
@@ -298,12 +315,7 @@ export async function createIngress(
         app: app.slug,
         'paas.io/app-id': app.id,
       },
-      annotations: {
-        'kubernetes.io/ingress.class': env.PLATFORM_INGRESS_CLASS,
-        'cert-manager.io/cluster-issuer': env.PLATFORM_TLS_ISSUER,
-        'nginx.ingress.kubernetes.io/proxy-body-size': '50m',
-        'nginx.ingress.kubernetes.io/proxy-read-timeout': '60',
-      },
+      annotations: baseAnnotations,
     },
     spec: {
       tls: [

@@ -181,13 +181,15 @@ GET /api/monitoring/admin/health     (admin: all apps)
 |----------|--------|---------|
 | `DATABASE_URL` | Terraform output | Control plane metadata |
 | `JWT_SECRET` | Generate (32+ chars) | API authentication |
-| `GCP_PROJECT_ID` | GCP Console | Cloud Build, GCR, Secret Manager |
+| `AWS_ACCOUNT_ID` | AWS console | ECR registry naming |
+| `AWS_REGION` | AWS console | Service region (ECR, Route53) |
+| `ECR_REGISTRY` | Optional override | Custom ECR registry URI |
+| `ROUTE53_HOSTED_ZONE_ID` | Route53 console | DNS automation |
+| `BASE_DOMAIN` | Your domain (e.g., `apps.example.com`) | App subdomains |
 | `MONGO_ATLAS_PUBLIC_KEY` | Atlas → Access Manager → API Keys | Database provisioning |
 | `MONGO_ATLAS_PRIVATE_KEY` | Atlas → Access Manager → API Keys | Database provisioning |
 | `MONGO_ATLAS_PROJECT_ID` | Atlas → Project Settings | Database provisioning |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare → API Tokens (Zone:DNS:Edit) | DNS automation |
-| `CLOUDFLARE_ZONE_ID` | Cloudflare → Zone Overview | DNS automation |
-| `CLOUDFLARE_BASE_DOMAIN` | Your domain (e.g., `apps.example.com`) | App subdomains |
+| `ACM_CERT_ARN` | ACM | TLS cert for ALB (optional, else cert-manager issues) |
 
 ## Multi-Tenant Isolation
 
@@ -200,10 +202,10 @@ Each app is isolated through:
 
 ## Local Development
 
-For local development without GCP:
+For local development without AWS:
 
 1. Run PostgreSQL locally (Docker or native)
 2. Set `DATABASE_URL` to local PostgreSQL
 3. The K8s client will use your local kubeconfig
-4. Cloud Build calls can be replaced with local Docker builds (see `buildService.buildImageLocal`)
-5. MongoDB Atlas and Cloudflare require real credentials (no local substitute)
+4. ECR push still requires AWS credentials + Docker; you can skip pushing by using a local registry if you adjust `ECR_REGISTRY`
+5. MongoDB Atlas and Route53 require real credentials (no local substitute)
