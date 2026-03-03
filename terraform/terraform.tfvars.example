@@ -1,0 +1,8 @@
+project_id       = "your-gcp-project-id"
+region           = "us-central1"
+zone             = "us-central1-a"
+gke_cluster_name = "paas-cluster"
+gke_node_count   = 3
+gke_machine_type = "e2-standard-4"
+db_instance_name = "paas-control-plane-db"
+db_tier          = "db-custom-2-4096"

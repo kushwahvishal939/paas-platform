@@ -1,0 +1,43 @@
+# Cloud Build config for building and deploying the control plane itself.
+# Triggered on push to main branch.
+
+steps:
+  # Build the control plane Docker image
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/paas-control-plane:$SHORT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/paas-control-plane:latest'
+      - '-f'
+      - 'Dockerfile'
+      - '.'
+
+  # Push images
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'gcr.io/$PROJECT_ID/paas-control-plane:$SHORT_SHA']
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'gcr.io/$PROJECT_ID/paas-control-plane:latest']
+
+  # Deploy to GKE
+  - name: 'gcr.io/cloud-builders/gke-deploy'
+    args:
+      - 'run'
+      - '--filename=k8s/control-plane-deployment.yaml'
+      - '--image=gcr.io/$PROJECT_ID/paas-control-plane:$SHORT_SHA'
+      - '--location=$_GKE_ZONE'
+      - '--cluster=$_GKE_CLUSTER'
+
+substitutions:
+  _GKE_CLUSTER: paas-cluster
+  _GKE_ZONE: us-central1-a
+
+images:
+  - 'gcr.io/$PROJECT_ID/paas-control-plane:$SHORT_SHA'
+  - 'gcr.io/$PROJECT_ID/paas-control-plane:latest'
+
+timeout: '900s'
+options:
+  machineType: 'E2_HIGHCPU_8'

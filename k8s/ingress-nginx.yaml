@@ -1,0 +1,21 @@
+# Install ingress-nginx via Helm:
+# helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
+# helm repo update
+# helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+#   --namespace ingress-nginx --create-namespace \
+#   --set controller.publishService.enabled=true \
+#   --set controller.metrics.enabled=true
+
+# Or apply this manifest for a basic setup:
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ingress-nginx
+  labels:
+    app.kubernetes.io/name: ingress-nginx
+---
+# The full ingress-nginx deployment is best installed via Helm.
+# This file documents the required configuration.
+# After installation, verify with:
+#   kubectl get svc -n ingress-nginx ingress-nginx-controller
+# The EXTERNAL-IP is what Cloudflare DNS records should point to.
